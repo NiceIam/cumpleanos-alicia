@@ -14,27 +14,40 @@ export function slingshot(): MicroGame {
   let scored = 0;
   let origin = new THREE.Vector3();
   let aiming = false;
+  const MAX_PULL = 3.2; // jalar más lejos no da más fuerza: así no hace falta salirse de la pantalla
+  const dragStart = new THREE.Vector3();
   let aim = new THREE.Vector3();
+  /** velocidad del tiro: el arrastre relativo (desde donde empezó), al revés, como una resortera */
+  const shot = () => {
+    const pull = dragStart.clone().sub(aim);
+    if (pull.length() > MAX_PULL) pull.setLength(MAX_PULL);
+    return pull.multiplyScalar(3.6);
+  };
   let ball: { obj: THREE.Mesh; v: THREE.Vector3 } | null = null;
   let target: THREE.Group;
   const dots: THREE.Mesh[] = [];
   const G = 9;
   return {
     title: '¡LANZA!',
-    hint: 'arrastra hacia atrás desde tu muñequito y suelta para meter el confeti en el regalo',
-    keysHint: 'arrastra con el mouse hacia atrás y suelta',
+    hint: 'arrastra hacia atrás desde cualquier parte y suelta para meter el confeti en el regalo',
+    keysHint: 'arrastra con el mouse, o mantén espacio, apunta con las flechas y suelta',
     duration: 14,
     onTimeUp: 'lose',
     start(c) {
       ctx = c;
-      c.hero.position.set(-c.gs.halfW + 1.6, -c.gs.halfH + 0.4, 0);
+      // en vertical el regalo sube a una plataforma: el tiro usa la altura de la pantalla
+      const portrait = c.gs.halfW < c.gs.halfH;
+      // el muñequito en una torrecita, no pegado al piso: hay espacio para apuntar alrededor
+      const heroY = portrait ? -c.gs.halfH * 0.35 : -c.gs.halfH + 1.6;
+      const tower = box(PALETTE.pink, 1.3, heroY + c.gs.halfH + 0.5, 1, 0.08);
+      tower.position.set(-c.gs.halfW + 1.5, (heroY - c.gs.halfH - 0.5) / 2, -0.2);
+      c.gs.level.add(tower);
+      c.hero.position.set(-c.gs.halfW + 1.5, heroY, 0);
       c.hero.scale.setScalar(1.1);
       c.hero.rotation.y = 0.5;
       c.gs.level.add(c.hero);
-      origin = new THREE.Vector3(c.hero.position.x + 0.4, c.hero.position.y + 1.4, 0);
+      origin = new THREE.Vector3(c.hero.position.x + 0.3, c.hero.position.y + 1.3, 0);
       target = gift(PALETTE.mint, PALETTE.pink, 1.1);
-      // en vertical el regalo sube a una plataforma: el tiro usa la altura de la pantalla
-      const portrait = c.gs.halfW < c.gs.halfH;
       target.position.set(c.gs.halfW - 1.3, portrait ? 0.5 : -c.gs.halfH + 0.4, 0);
       c.gs.level.add(target);
       if (portrait) {
@@ -43,12 +56,7 @@ export function slingshot(): MicroGame {
         c.gs.level.add(shelf);
         target.userData.shelf = shelf;
       }
-      // aro que palpita alrededor del muñequito: "arrastra desde aquí"
-      const grab = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.04, 8, 48), new THREE.MeshBasicMaterial({ color: PALETTE.rose }));
-      grab.position.copy(origin);
-      c.gs.level.add(grab);
-      gsap.to(grab.scale, { x: 1.2, y: 1.2, duration: 0.6, yoyo: true, repeat: -1, ease: 'sine.inOut' });
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 12; i++) {
         const d = sphere('#ffffff', 0.06);
         d.visible = false;
         c.gs.level.add(d);
@@ -57,15 +65,17 @@ export function slingshot(): MicroGame {
       c.setStatus(`0/${need}`);
     },
     down(p) {
-      if (ball || p.distanceTo(origin) > 2.2) return;
+      if (ball) return;
+      // se puede empezar a arrastrar en cualquier parte de la pantalla
       aiming = true;
+      dragStart.copy(p);
       aim.copy(p);
     },
     move(p) {
       if (!aiming) return;
       aim.copy(p);
       // trayectoria de puntitos: la resortera "dice" a dónde va
-      const v = origin.clone().sub(aim).multiplyScalar(3.4);
+      const v = shot();
       dots.forEach((d, i) => {
         const tt = (i + 1) * 0.09;
         d.visible = true;
@@ -76,8 +86,8 @@ export function slingshot(): MicroGame {
       if (!aiming) return;
       aiming = false;
       dots.forEach((d) => (d.visible = false));
-      const v = origin.clone().sub(aim).multiplyScalar(3.4);
-      if (v.length() < 1) return;
+      const v = shot();
+      if (v.length() < 1.5) return; // un toque sin arrastrar no dispara
       const obj = sphere(pick(COLORS), 0.2);
       obj.position.copy(origin);
       ctx.gs.level.add(obj);
@@ -91,7 +101,7 @@ export function slingshot(): MicroGame {
         ball.v.y -= G * dt;
         ball.obj.position.addScaledVector(ball.v, dt);
         const tp = target.position;
-        const inBox = Math.abs(ball.obj.position.x - tp.x) < 0.5 && ball.obj.position.y < tp.y + 1.0 && ball.obj.position.y > tp.y + 0.3 && ball.v.y < 0;
+        const inBox = Math.abs(ball.obj.position.x - tp.x) < 0.65 && ball.obj.position.y < tp.y + 1.0 && ball.obj.position.y > tp.y + 0.3 && ball.v.y < 0;
         if (inBox) {
           gs.level.remove(ball.obj);
           ball = null;

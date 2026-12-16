@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { MicroGame, MicroCtx, Outcome } from './microgames';
 import { PALETTE, toon, withOutline } from '../scenes/toon';
-import { COLORS, pick, rand, squash, hop, shake, gift, button3D, candle, roundCake, sphere, box, star3D, text3D, choiceKey } from './kit';
+import { COLORS, pick, rand, squash, hop, shake, gift, button3D, candle, roundCake, sphere, box, star3D, text3D, choiceKey, keepInView } from './kit';
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -571,9 +571,12 @@ export function countCandles(): MicroGame {
       cake.position.set(0, -0.6, 0);
       cake.rotation.x = 0.35;
       c.gs.level.add(cake);
-      c.hero.position.set(-c.gs.halfW + 1.2, -c.gs.halfH + 0.3, 0.5);
-      c.hero.scale.setScalar(1);
+      // al lado del pastel y a su altura: abajo tapaba la respuesta de la izquierda
+      c.hero.position.set(Math.min(c.gs.halfW - 0.8, 2.3), -0.9, 0);
+      c.hero.scale.setScalar(0.9);
+      c.hero.rotation.y = -0.5;
       c.gs.level.add(c.hero);
+      keepInView(c.hero, c.gs.halfW, c.gs.halfH);
 
       const values = new Set([n]);
       while (values.size < 3) values.add(Math.max(1, n + pick([-2, -1, 1, 2])));

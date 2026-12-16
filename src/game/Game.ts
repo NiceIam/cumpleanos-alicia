@@ -7,6 +7,7 @@ import { config } from '../config';
 import { FIGURE_NAMES } from '../scenes/figures';
 import type { Sound } from '../audio/Sound';
 import { $, show, hide, wait, IS_PC, isAct } from '../ui/overlay';
+import { keepInView } from './kit';
 import { PALETTE, toon, withOutline } from '../scenes/toon';
 
 const SAVE_KEY = 'cumple-alicia-juego';
@@ -222,9 +223,10 @@ export class Game {
     this.screens('game-map');
     // el personaje elegido saluda en el fondo
     const hero = this.hero();
-    hero.position.set(this.gs.halfW - 1.3, -this.gs.halfH + 0.4, -1);
+    hero.position.set(this.gs.halfW - 1.3, -this.gs.halfH + 0.4, 0);
     hero.scale.setScalar(1.4);
     this.gs.level.add(hero);
+    keepInView(hero, this.gs.halfW, this.gs.halfH, 0.35); // medido: antes se cortaba abajo a la derecha
     this.gs.onUpdate((_dt, t) => (hero.rotation.y = Math.sin(t * 1.2) * 0.5));
 
     const grid = $('game-levels');

@@ -16,6 +16,20 @@ export const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /**
+ * Corre un objeto (en z = 0) lo justo para que quepa completo en el área visible, midiendo
+ * su caja real: no todos los muñequitos tienen el mismo tamaño ni el mismo origen.
+ */
+export function keepInView(obj: THREE.Object3D, halfW: number, halfH: number, margin = 0.3) {
+  obj.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(obj);
+  if (b.isEmpty()) return;
+  if (b.max.x > halfW - margin) obj.position.x -= b.max.x - (halfW - margin);
+  if (b.min.x < -halfW + margin) obj.position.x += -halfW + margin - b.min.x;
+  if (b.min.y < -halfH + margin) obj.position.y += -halfH + margin - b.min.y;
+  if (b.max.y > halfH - margin) obj.position.y -= b.max.y - (halfH - margin);
+}
+
+/**
  * Tecla → opción n-ésima de izquierda a derecha (o -1).
  * Números 1..n, o flechas: con 4 opciones ← ↓ ↑ →, con 3 ← (↓ o ↑) →, con 2 ← →.
  */
