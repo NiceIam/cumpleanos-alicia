@@ -101,7 +101,14 @@ export class Game {
 
   private selectPicks: { obj: THREE.Group; index: number }[] = [];
 
+  /**
+   * Cada pantalla nueva incrementa la sesión. Un nivel que estaba esperando (p. ej. la tarjeta
+   * de instrucción) revisa su sesión antes de arrancar: si ella ya volvió al mapa, no arranca.
+   */
+  private session = 0;
+
   private chooseCharacter() {
+    this.session++;
     this.endMicro();
     this.gs.clearLevel();
     this.screens('game-select');
@@ -175,16 +182,18 @@ export class Game {
       mark();
     };
 
+    // onclick (asignar, no sumar): si entra al selector varias veces sin confirmar,
+    // con addEventListener el botón acumulaba handlers viejos con otro personaje elegido
     const ok = $('select-ok');
     const confirm = () => {
-      ok.removeEventListener('click', confirm);
+      ok.onclick = null;
       this.selectTap = null;
       this.progress.character = selected;
       this.save();
       this.sound.pop();
       this.showMap();
     };
-    ok.addEventListener('click', confirm);
+    ok.onclick = confirm;
   }
 
   private selectTap: ((x: number, y: number) => void) | null = null;
@@ -192,6 +201,7 @@ export class Game {
   // ───────────────────────── mapa de niveles ─────────────────────────
 
   private showMap() {
+    this.session++;
     this.endMicro();
     this.gs.clearLevel();
     this.screens('game-map');
@@ -231,6 +241,8 @@ export class Game {
   private async playLevel(i: number) {
     const def = LEVELS[i];
     if (!def.make) return;
+    const session = ++this.session;
+    this.endMicro();
     this.sound.whoosh();
     this.gs.clearLevel();
 
@@ -243,7 +255,9 @@ export class Game {
     card.querySelector('.how')!.textContent = micro.hint;
     gsap.fromTo(card, { scale: 0.6, rotate: -6, autoAlpha: 0 }, { scale: 1, rotate: 0, autoAlpha: 1, duration: 0.5, ease: 'back.out(2)' });
     this.sound.chime();
-    await Promise.race([wait(2200), new Promise<void>((r) => card.addEventListener('pointerdown', () => r(), { once: true }))]);
+    await Promise.race([wait(2200), new Promise<void>((r) => (card.onpointerdown = () => r()))]);
+    card.onpointerdown = null;
+    if (session !== this.session) return; // ella volvió al mapa mientras leía la instrucción
 
     // a jugar
     this.screens('game-play');

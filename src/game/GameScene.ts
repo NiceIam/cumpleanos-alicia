@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import gsap from 'gsap';
 import type { Scene3D } from '../engine/Stage';
 import { Confetti } from '../fx/Confetti';
 import { PALETTE, sparkleGeometry } from '../scenes/toon';
@@ -57,6 +58,9 @@ export class GameScene implements Scene3D {
 
   /** Borra todo lo del microjuego anterior. */
   clearLevel() {
+    // matar TODAS las animaciones del nivel: las de repeat infinito (aros que palpitan,
+    // pastelitos que giran) si no, siguen vivas en memoria y se acumulan partida tras partida
+    this.level.traverse((o) => gsap.killTweensOf([o, o.position, o.rotation, o.scale]));
     this.level.clear();
     this.hooks = [];
   }
