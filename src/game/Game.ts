@@ -1,0 +1,348 @@
+import * as THREE from 'three';
+import gsap from 'gsap';
+import { GameScene } from './GameScene';
+import type { MicroGame, Outcome } from './microgames';
+import { LEVELS } from './levels';
+import { config } from '../config';
+import { FIGURE_NAMES } from '../scenes/figures';
+import type { Sound } from '../audio/Sound';
+import { $, show, hide, wait } from '../ui/overlay';
+import { PALETTE, toon, withOutline } from '../scenes/toon';
+
+const SAVE_KEY = 'cumple-alicia-juego';
+
+interface Progress {
+  /** cuántos niveles están desbloqueados (1 = solo el primero) */
+  unlocked: number;
+  character: number | null;
+}
+
+function loadProgress(): Progress {
+  try {
+    const p = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '');
+    if (typeof p.unlocked === 'number') return { unlocked: p.unlocked, character: p.character ?? null };
+  } catch {
+    /* primera vez */
+  }
+  return { unlocked: 1, character: null };
+}
+
+/**
+ * "21 retos para 21 años": selector de personaje, mapa de niveles y el ciclo de cada
+ * microjuego (instrucción → jugar contra el reloj → resultado). El progreso se guarda
+ * en el navegador: si cierra la página, sigue donde iba.
+ */
+export class Game {
+  readonly gs = new GameScene();
+  private progress = loadProgress();
+  private micro: MicroGame | null = null;
+  private exit: (() => void) | null = null;
+  private readonly onDown = (e: PointerEvent) => this.pointer(e, 'down');
+  private readonly onMove = (e: PointerEvent) => this.pointer(e, 'move');
+  private dragging = false;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly models: THREE.Group[],
+    private readonly sound: Sound,
+  ) {
+    $('game-back').addEventListener('click', () => this.back());
+    $('map-exit').addEventListener('click', () => this.exit?.());
+    $('map-char').addEventListener('click', () => this.chooseCharacter());
+  }
+
+  /** Abre el juego. Resuelve cuando ella vuelve al pastel. `level` (debug) entra directo a ese nivel. */
+  run(level?: number): Promise<void> {
+    show($('game'));
+    this.canvas.addEventListener('pointerdown', this.onDown);
+    window.addEventListener('pointermove', this.onMove);
+    window.addEventListener('pointerup', this.onUp);
+    const done = new Promise<void>((r) => (this.exit = r));
+    if (level !== undefined && LEVELS[level]) {
+      this.progress.character ??= 0;
+      this.playLevel(level);
+    } else if (this.progress.character === null || !this.models[this.progress.character]) this.chooseCharacter();
+    else this.showMap();
+    return done.then(() => {
+      this.canvas.removeEventListener('pointerdown', this.onDown);
+      window.removeEventListener('pointermove', this.onMove);
+      window.removeEventListener('pointerup', this.onUp);
+      this.endMicro();
+      this.gs.clearLevel();
+      hide($('game'));
+    });
+  }
+
+  private readonly onUp = (e: PointerEvent) => {
+    this.dragging = false;
+    if (this.micro) this.micro.up?.(this.gs.toWorld(e.clientX, e.clientY));
+  };
+
+  private save() {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(this.progress));
+  }
+
+  private screens(only: string | null) {
+    for (const id of ['game-select', 'game-map', 'game-card', 'game-result', 'game-hud']) {
+      $(id).classList.toggle('hidden', id !== only && !(only === 'game-play' && id === 'game-hud'));
+    }
+  }
+
+  private back() {
+    this.sound.whoosh();
+    if (this.micro) {
+      this.endMicro();
+      this.showMap();
+    } else if (!$('game-map').classList.contains('hidden')) this.exit?.();
+    else this.showMap();
+  }
+
+  // ───────────────────────── selector de personaje ─────────────────────────
+
+  private selectPicks: { obj: THREE.Group; index: number }[] = [];
+
+  private chooseCharacter() {
+    this.endMicro();
+    this.gs.clearLevel();
+    this.screens('game-select');
+    const n = this.models.length;
+    // horizontal: en fila. vertical (celular): cuadrícula 2×2, para que se vean grandes
+    const grid = this.gs.halfW < this.gs.halfH;
+    const cols = grid ? 2 : n;
+    const rows = Math.ceil(n / cols);
+    const spacing = grid ? Math.min(3.2, this.gs.halfW * 0.95) : Math.min(2.3, (this.gs.halfW * 2 - 1.2) / n);
+    const scale = grid ? Math.min(2.1, spacing * 0.62) : Math.min(1.6, spacing * 0.75);
+    let selected = this.progress.character ?? 0;
+    this.selectPicks = [];
+
+    // estrella que flota sobre el elegido
+    const starShape = new THREE.Shape();
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = k % 2 ? 0.13 : 0.3;
+      if (k === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const star = withOutline(
+      new THREE.Mesh(new THREE.ExtrudeGeometry(starShape, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }), toon(PALETTE.butter)),
+      0.015,
+    );
+    this.gs.level.add(star);
+
+    this.models.forEach((m, i) => {
+      const fig = new THREE.Group();
+      fig.add(m.clone());
+      const podium = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.3, 32), toon([PALETTE.pink, PALETTE.sky, PALETTE.mint, PALETTE.lilac][i % 4])), 0.015);
+      podium.position.y = -0.15;
+      const holder = new THREE.Group();
+      holder.add(podium);
+      holder.add(fig);
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      holder.position.set((col - (cols - 1) / 2) * spacing, grid ? (rows / 2 - row - 0.75) * spacing * 1.25 : -0.9, 0);
+      holder.scale.setScalar(scale);
+      this.gs.level.add(holder);
+      this.selectPicks.push({ obj: holder, index: i });
+      gsap.from(holder.scale, { x: 0.001, y: 0.001, z: 0.001, duration: 0.9, delay: i * 0.12, ease: 'elastic.out(1, 0.5)' });
+    });
+
+    const mark = () => {
+      $('select-name').textContent = FIGURE_NAMES[selected] ?? `Personaje ${selected + 1}`;
+    };
+    mark();
+    this.gs.onUpdate((_dt, t) => {
+      this.selectPicks.forEach((p, i) => {
+        const fig = p.obj.children[1];
+        // el elegido baila de frente (girar del todo le mostraría la espalda la mitad del tiempo)
+        fig.rotation.y = i === selected ? Math.sin(t * 3) * 0.5 : Math.sin(t + i) * 0.25;
+      });
+      const pick = this.selectPicks[selected];
+      if (pick) {
+        star.position.set(pick.obj.position.x, pick.obj.position.y + scale * 1.35 + Math.sin(t * 3) * 0.08, 0.3);
+        star.rotation.y = t * 2;
+        star.scale.setScalar(scale * 0.8);
+      }
+    });
+
+    this.selectTap = (x, y) => {
+      const hit = this.gs.pick(x, y, this.selectPicks.map((p) => p.obj));
+      const i = this.selectPicks.findIndex((p) => p.obj === hit);
+      if (i < 0) return;
+      selected = i;
+      this.sound.chime();
+      const fig = this.selectPicks[i].obj.children[1];
+      gsap.timeline().to(fig.position, { y: 0.6, duration: 0.18, ease: 'power2.out' }).to(fig.position, { y: 0, duration: 0.22, ease: 'power2.in' });
+      mark();
+    };
+
+    const ok = $('select-ok');
+    const confirm = () => {
+      ok.removeEventListener('click', confirm);
+      this.selectTap = null;
+      this.progress.character = selected;
+      this.save();
+      this.sound.pop();
+      this.showMap();
+    };
+    ok.addEventListener('click', confirm);
+  }
+
+  private selectTap: ((x: number, y: number) => void) | null = null;
+
+  // ───────────────────────── mapa de niveles ─────────────────────────
+
+  private showMap() {
+    this.endMicro();
+    this.gs.clearLevel();
+    this.screens('game-map');
+    // el personaje elegido saluda en el fondo
+    const hero = this.hero();
+    hero.position.set(this.gs.halfW - 1.3, -this.gs.halfH + 0.4, -1);
+    hero.scale.setScalar(1.4);
+    this.gs.level.add(hero);
+    this.gs.onUpdate((_dt, t) => (hero.rotation.y = Math.sin(t * 1.2) * 0.5));
+
+    const grid = $('game-levels');
+    grid.innerHTML = '';
+    LEVELS.forEach((lv, i) => {
+      const b = document.createElement('button');
+      const open = i < this.progress.unlocked;
+      const exists = !!lv.make;
+      const done = i < this.progress.unlocked - 1;
+      b.className = `lvl${open ? '' : ' locked'}${done ? ' done' : ''}${i === LEVELS.length - 1 ? ' final' : ''}${exists ? '' : ' soon'}`;
+      b.innerHTML = `<b>${i + 1}</b><span></span>`;
+      b.querySelector('span')!.textContent = open ? (exists ? lv.name : 'pronto') : '🔒';
+      b.disabled = !open || !exists;
+      b.addEventListener('click', () => this.playLevel(i));
+      grid.appendChild(b);
+    });
+    $('map-progress').textContent = `${Math.min(this.progress.unlocked - 1, LEVELS.length)} / ${LEVELS.length} retos`;
+  }
+
+  private hero(): THREE.Group {
+    const g = new THREE.Group();
+    const m = this.models[this.progress.character ?? 0] ?? this.models[0];
+    if (m) g.add(m.clone());
+    return g;
+  }
+
+  // ───────────────────────── un nivel ─────────────────────────
+
+  private async playLevel(i: number) {
+    const def = LEVELS[i];
+    if (!def.make) return;
+    this.sound.whoosh();
+    this.gs.clearLevel();
+
+    // tarjeta de instrucción: número + palabra + cómo se juega
+    const micro = def.make();
+    this.screens('game-card');
+    const card = $('game-card');
+    card.querySelector('.num')!.textContent = `reto ${i + 1} de ${LEVELS.length}`;
+    card.querySelector('.what')!.textContent = micro.title;
+    card.querySelector('.how')!.textContent = micro.hint;
+    gsap.fromTo(card, { scale: 0.6, rotate: -6, autoAlpha: 0 }, { scale: 1, rotate: 0, autoAlpha: 1, duration: 0.5, ease: 'back.out(2)' });
+    this.sound.chime();
+    await Promise.race([wait(2200), new Promise<void>((r) => card.addEventListener('pointerdown', () => r(), { once: true }))]);
+
+    // a jugar
+    this.screens('game-play');
+    $('game-level').textContent = `${i + 1}`;
+    this.micro = micro;
+    const hero = this.hero();
+    const friends = this.models
+      .map((m, k) => ({ m, k }))
+      .filter(({ k }) => k !== (this.progress.character ?? 0))
+      .map(({ m }) => {
+        const g = new THREE.Group();
+        g.add(m.clone());
+        return g;
+      });
+    micro.start({ gs: this.gs, hero, friends, sound: this.sound, setStatus: (s) => ($('game-status').textContent = s) });
+
+    const bar = $('game-timer').firstElementChild as HTMLElement;
+    let left = micro.duration;
+    const outcome = await new Promise<Outcome>((resolve) => {
+      this.gs.onUpdate((dt, t) => {
+        if (this.micro !== micro) return;
+        left -= dt;
+        bar.style.transform = `scaleX(${Math.max(0, left / micro.duration)})`;
+        bar.classList.toggle('hurry', left < micro.duration * 0.3);
+        const r = micro.update(dt, t);
+        if (r) resolve(r);
+        else if (left <= 0) resolve(micro.onTimeUp);
+      });
+      this.resolveMicro = () => resolve(null);
+    });
+    if (this.micro !== micro || !outcome) return; // salió con la flecha
+    this.micro = null;
+    await this.result(i, outcome);
+  }
+
+  private resolveMicro: (() => void) | null = null;
+
+  private endMicro() {
+    this.micro = null;
+    this.resolveMicro?.();
+    this.resolveMicro = null;
+  }
+
+  private async result(i: number, outcome: 'win' | 'lose') {
+    const win = outcome === 'win';
+    if (win) {
+      this.sound.chime();
+      this.gs.confetti.burst(new THREE.Vector3(0, -1, 0), 220, 1);
+      if (i + 1 >= this.progress.unlocked) {
+        this.progress.unlocked = Math.min(LEVELS.length + 1, i + 2);
+        this.save();
+      }
+    } else this.sound.pop();
+
+    await wait(500);
+    this.screens('game-result');
+    const box = $('game-result');
+    const isFinal = win && i === LEVELS.length - 1;
+    box.classList.toggle('final', isFinal);
+    box.querySelector('h2')!.textContent = isFinal ? config.gameFinal.title : win ? '¡Lo lograste!' : '¡Casi!';
+    box.querySelector('p')!.textContent = isFinal
+      ? `${config.gameFinal.message}\n\n— ${config.from} ♥`
+      : win
+        ? `reto ${i + 1} superado ✦`
+        : 'inténtalo otra vez, tú puedes';
+    if (isFinal) {
+      for (let k = 0; k < 5; k++) setTimeout(() => this.gs.confetti.burst(new THREE.Vector3((k - 2) * 1.5, 0, 0), 120, 1), k * 300);
+    }
+    const next = $<HTMLButtonElement>('res-next');
+    const retry = $('res-retry');
+    const nextDef = LEVELS[i + 1];
+    next.classList.toggle('hidden', !win || !nextDef?.make);
+    gsap.fromTo(box, { scale: 0.7, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.45, ease: 'back.out(2)' });
+
+    const choice = await new Promise<'next' | 'retry' | 'map'>((r) => {
+      next.onclick = () => r('next');
+      retry.onclick = () => r('retry');
+      $('res-map').onclick = () => r('map');
+    });
+    if (choice === 'next') this.playLevel(i + 1);
+    else if (choice === 'retry') this.playLevel(i);
+    else this.showMap();
+  }
+
+  // ───────────────────────── entrada ─────────────────────────
+
+  private pointer(e: PointerEvent, kind: 'down' | 'move') {
+    if (kind === 'down') {
+      if (this.selectTap) {
+        this.selectTap(e.clientX, e.clientY);
+        return;
+      }
+      this.dragging = true;
+    }
+    const m = this.micro;
+    if (!m) return;
+    const p = this.gs.toWorld(e.clientX, e.clientY);
+    if (kind === 'down') m.down?.(p);
+    // arrastrar con el dedo, o mover el mouse sin hacer clic (más cómodo en computador)
+    else if (this.dragging || e.pointerType === 'mouse') m.move?.(p);
+  }
+}

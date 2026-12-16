@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#14100d" />
+    <title>Para Alicia ♥</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>" />
+  </head>
+  <body>
+    <canvas id="gl"></canvas>
+
+    <!-- 0 · Terminal -->
+    <section id="boot" class="layer">
+      <pre id="boot-text"></pre>
+      <button id="boot-btn" class="term-btn" hidden>[ toca para abrir tu regalo ]</button>
+    </section>
+
+    <!-- 1 · Intro -->
+    <section id="intro" class="layer hidden">
+      <h1 id="title" class="title" aria-label="Feliz cumpleaños"></h1>
+      <p class="hint" id="intro-hint">pasa el dedo por la pantalla ✦</p>
+      <button id="to-cake" class="pill hidden">hay algo más →</button>
+    </section>
+
+    <!-- 2 · Pastel -->
+    <section id="cake" class="layer hidden">
+      <p class="hint top" id="cake-hint">pide un deseo… y sopla las velas</p>
+      <div class="cake-controls" id="blow-controls">
+        <button id="mic-btn" class="pill">🎤 soplar con el micrófono</button>
+        <button id="hold-btn" class="pill ghost">mantén presionado para soplar</button>
+      </div>
+      <div class="blow-meter" id="blow-meter"><i></i></div>
+      <h2 id="cake-title" class="title small" aria-label="Feliz cumpleaños"></h2>
+      <p class="hint bottom hidden" id="gift-hint">hay un regalo para ti 🎁 tócalo</p>
+      <div id="dancers"></div>
+    </section>
+
+    <!-- 3 · Carta -->
+    <section id="letter" class="layer hidden">
+      <article class="paper">
+        <h3 id="letter-title"></h3>
+        <div id="letter-body"></div>
+        <p id="letter-sign"></p>
+        <button id="close-letter" class="pill hidden">cerrar carta ✕</button>
+      </article>
+    </section>
+
+    <!-- 4 · Juego: 21 retos para 21 años -->
+    <section id="game" class="layer hidden">
+      <button id="game-back" class="icon-btn" aria-label="Volver">←</button>
+
+      <div id="game-hud" class="hidden">
+        <span class="lvl-tag">reto <b id="game-level">1</b></span>
+        <span id="game-status"></span>
+        <div id="game-timer"><i></i></div>
+      </div>
+
+      <div id="game-select" class="hidden">
+        <h2>Elige tu personaje</h2>
+        <p class="sel-name" id="select-name"></p>
+        <button id="select-ok" class="pill">¡listo! →</button>
+      </div>
+
+      <div id="game-map" class="hidden">
+        <h2>21 retos para 21 años</h2>
+        <p id="map-progress"></p>
+        <div id="game-levels"></div>
+        <div class="map-actions">
+          <button id="map-char" class="pill ghost">cambiar personaje</button>
+          <button id="map-exit" class="pill">volver al pastel</button>
+        </div>
+      </div>
+
+      <div id="game-card" class="hidden">
+        <p class="num"></p>
+        <h2 class="what"></h2>
+        <p class="how"></p>
+      </div>
+
+      <div id="game-result" class="hidden">
+        <h2></h2>
+        <p></p>
+        <div class="res-actions">
+          <button id="res-map" class="pill ghost">mapa</button>
+          <button id="res-retry" class="pill ghost">otra vez</button>
+          <button id="res-next" class="pill">siguiente →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Notita de los globos -->
+    <div id="note" class="hidden"><p></p></div>
+
+    <!-- Controles globales -->
+    <div id="hud" class="hidden">
+      <button id="mute-btn" class="icon-btn" aria-label="Silenciar">♪</button>
+      <button id="ascii-btn" class="icon-btn" aria-label="Modo ASCII">A</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
