@@ -13,8 +13,19 @@
 
     <!-- 0 · Terminal -->
     <section id="boot" class="layer">
-      <pre id="boot-text"></pre>
-      <button id="boot-btn" class="term-btn" hidden>[ toca para abrir tu regalo ]</button>
+      <div class="term-window" id="term-window">
+        <div class="term-bar">
+          <i></i><i></i><i></i>
+          <span>alicia@cumple: ~ — zsh</span>
+        </div>
+        <div class="term-body" id="term-body">
+          <pre id="boot-text"></pre>
+          <button id="boot-btn" class="term-run" hidden>
+            <span class="prompt">$</span> <span id="boot-cmd"></span><span class="caret"></span>
+            <span class="term-key">toca o presiona enter ↵</span>
+          </button>
+        </div>
+      </div>
     </section>
 
     <!-- 1 · Intro -->
@@ -91,7 +102,7 @@
     </section>
 
     <!-- Notita de los globos -->
-    <div id="note" class="hidden"><p></p></div>
+    <div id="note" class="hidden"><img alt="" hidden /><video muted loop playsinline hidden></video><p></p></div>
 
     <!-- Controles globales -->
     <div id="hud" class="hidden">

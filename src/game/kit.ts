@@ -15,6 +15,21 @@ export const COLORS = [PALETTE.pink, PALETTE.sky, PALETTE.butter, PALETTE.lilac,
 export const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+/**
+ * Tecla → opción n-ésima de izquierda a derecha (o -1).
+ * Números 1..n, o flechas: con 4 opciones ← ↓ ↑ →, con 3 ← (↓ o ↑) →, con 2 ← →.
+ */
+export function choiceKey(code: string, n: number): number {
+  const d = /^(?:Digit|Numpad)(\d)$/.exec(code);
+  if (d) {
+    const i = Number(d[1]) - 1;
+    return i >= 0 && i < n ? i : -1;
+  }
+  if (n === 4) return ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].indexOf(code);
+  if (n === 3) return { ArrowLeft: 0, ArrowDown: 1, ArrowUp: 1, ArrowRight: 2 }[code] ?? -1;
+  return ['ArrowLeft', 'ArrowRight'].indexOf(code);
+}
+
 const font = new FontLoader().parse(fontData as never);
 
 /** Aplastón + rebote: el gesto de "¡bien!". */

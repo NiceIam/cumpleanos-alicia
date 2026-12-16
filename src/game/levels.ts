@@ -15,7 +15,7 @@ export const LEVELS: LevelDef[] = [
   { name: '¿Dónde quedó?', make: shellGame },
   { name: 'Salta', make: runner },
   { name: 'La piñata', make: pinata },
-  { name: 'Al ritmo', make: rhythm },
+  { name: 'Teclas', make: rhythm },
   { name: 'La garra', make: claw },
   { name: 'Cuenta velas', make: countCandles },
   { name: 'Parejas', make: pairs },

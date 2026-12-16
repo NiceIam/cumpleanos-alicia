@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { MicroGame, MicroCtx, Outcome } from './microgames';
 import { PALETTE, toon, withOutline } from '../scenes/toon';
-import { COLORS, pick, rand, squash, hop, shake, gift, balloon, candle, sphere, box, star3D, cakeSlice } from './kit';
+import { COLORS, pick, rand, squash, hop, shake, gift, balloon, candle, sphere, box, star3D, cakeSlice, choiceKey } from './kit';
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -22,6 +22,7 @@ export function slingshot(): MicroGame {
   return {
     title: '¡LANZA!',
     hint: 'arrastra hacia atrás desde tu muñequito y suelta para meter el confeti en el regalo',
+    keysHint: 'arrastra con el mouse hacia atrás y suelta',
     duration: 14,
     onTimeUp: 'lose',
     start(c) {
@@ -171,6 +172,7 @@ export function maze(): MicroGame {
   return {
     title: '¡LABERINTO!',
     hint: 'toca hacia dónde quieres caminar y llega al pastelito',
+    keysHint: 'flechas o W A S D para caminar',
     duration: 22,
     onTimeUp: 'lose',
     start(c) {
@@ -206,6 +208,12 @@ export function maze(): MicroGame {
       c.hero.scale.setScalar(0.6);
       c.gs.level.add(c.hero);
       c.setStatus('¡al pastelito!');
+    },
+    key(code) {
+      const dir = ({ ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] } as Record<string, number[]>)[code];
+      if (!dir) return false;
+      this.down?.(cellPos(pos.c, pos.r).add(new THREE.Vector3(dir[0], dir[1], 0)));
+      return true;
     },
     down(p) {
       if (moving || reached) return;
@@ -258,6 +266,7 @@ export function inflate(): MicroGame {
   return {
     title: '¡INFLA!',
     hint: 'mantén presionado para inflar el globo y suelta cuando quede entre los dos aros',
+    keysHint: 'mantén espacio (o el clic) y suelta a tiempo',
     duration: 10,
     onTimeUp: 'lose',
     start(c) {
@@ -349,6 +358,7 @@ export function slice(): MicroGame {
   return {
     title: '¡CORTA!',
     hint: `desliza el dedo sobre las fresas para cortar ${need}`,
+    keysHint: 'pasa el mouse por encima de las fresas',
     duration: 11,
     onTimeUp: 'lose',
     start(c) {
@@ -443,6 +453,7 @@ export function chaseStars(): MicroGame {
   return {
     title: '¡ATRAPA LA ESTRELLA!',
     hint: `lleva a tu muñequito hasta ${need} estrellas antes de que desaparezcan`,
+    keysHint: 'flechas o el mouse para moverte',
     duration: 13,
     onTimeUp: 'lose',
     start(c) {
@@ -499,6 +510,7 @@ export function blowCandles(): MicroGame {
   return {
     title: '¡SOPLA!',
     hint: 'mantén presionado para soplar: mantén la fuerza en la zona verde (si soplas muy fuerte, se prenden otra vez)',
+    keysHint: 'mantén espacio (o el clic) para soplar',
     duration: 12,
     onTimeUp: 'lose',
     start(c) {
@@ -593,6 +605,7 @@ export function simon(): MicroGame {
   return {
     title: '¡MEMORIA!',
     hint: 'mira el orden en que se iluminan los globos y repítelo',
+    keysHint: 'teclas 1 a 4 (o ← ↓ ↑ →) o clic en los globos',
     duration: 20,
     onTimeUp: 'lose',
     start(c) {
@@ -614,6 +627,12 @@ export function simon(): MicroGame {
         ready = true;
         c.setStatus(`¡tu turno! 0/${length}`);
       });
+    },
+    key(code) {
+      const k = choiceKey(code, buttons.length);
+      if (k < 0) return false;
+      this.down?.(buttons[k].position.clone());
+      return true;
     },
     down(p) {
       if (!ready || result) return;
@@ -655,6 +674,7 @@ export function race(): MicroGame {
   return {
     title: '¡CARRERA!',
     hint: 'toca muy rápido para correr y llegar primero a la meta',
+    keysHint: 'espacio (o clic) muy rápido',
     duration: 12,
     onTimeUp: 'lose',
     start(c) {
@@ -716,6 +736,7 @@ export function grandFinale(): MicroGame {
   return {
     title: '¡EL GRAN PASTEL!',
     hint: 'el último reto: toca las 21 velas para apagarlas, con todos tus amigos',
+    keysHint: 'clic en las velas',
     duration: 45,
     onTimeUp: 'lose',
     start(c) {

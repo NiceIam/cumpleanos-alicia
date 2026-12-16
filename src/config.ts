@@ -33,14 +33,30 @@ export const config = {
     'De corazón, espero que la vida te devuelva multiplicado todo lo bonito que das a los demás. Nunca dejes de ser esa mujer tan bacana, alegre, noble y especial. Te mereces cosas maravillosas y espero que estos 21 años sean el comienzo de una etapa llena de éxitos, aprendizajes y muchísima felicidad.',
     '¡Feliz cumpleaños, Alicia! Que Dios te bendiga hoy, mañana y siempre. Un abrazo enorme.',
   ],
-  /** Línea de la terminal inicial. */
+  /**
+   * Terminal inicial.
+   *  '$ …'          → comando: se escribe letra por letra
+   *  '[ OK ] …'     → tarea del sistema: gira un spinner y luego marca OK
+   *  '{login}'      → "último acceso" con la fecha y hora reales
+   *  '{progreso} X' → barra de descarga animada del archivo X
+   *  '{dibujo}'     → imprime el dibujo de src/assets/dibujo.txt
+   *  cualquier otra → salida del sistema, aparece de golpe
+   */
   bootLines: [
-    '> iniciando regalo.exe',
-    '> destinataria: ALICIA',
-    '> cargando ternura ........ 100%',
-    '> cargando confeti ........ 100%',
-    '> listo.',
+    '{login}',
+    '$ ssh alicia@cumple.local',
+    'conectado a cumple.local (21.0.0.1)',
+    '$ sudo ./regalo --para=alicia',
+    '[ OK ] verificando destinataria',
+    '[ OK ] edad detectada: 21',
+    '{progreso} regalo.tar.gz',
+    '[ OK ] descifrando mensaje (AES-256)',
+    '[ OK ] montando /home/alicia/regalo',
+    '$ cat dibujo.txt',
+    '{dibujo}',
   ],
+  /** Comando que queda escrito esperando el toque para abrir el regalo. */
+  bootCommand: './abrir_regalo',
 
   /**
    * Mensaje al superar el reto 21 (el final del juego).

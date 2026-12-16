@@ -2,6 +2,10 @@ import gsap from 'gsap';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Computador con mouse (no táctil): ahí se muestran las pistas de teclado y mouse. */
+export const IS_PC = matchMedia('(hover: hover) and (pointer: fine)').matches;
+/** Teclas que equivalen a "tocar": espacio y enter. */
+export const isAct = (code: string) => code === 'Space' || code === 'Enter' || code === 'NumpadEnter';
 
 const LETTER_COLORS = ['#f7b5c6', '#ffe08a', '#a9cdee', '#bfe8cf', '#d6c4f2', '#ef8fa8'];
 
@@ -76,7 +80,7 @@ export function hide(el: HTMLElement, duration = 0.5) {
  * Pone muñequitos bailando desde los bordes inferiores.
  * Cada uno entra con un salto y luego se mece con una animación CSS.
  */
-export function spawnDancers(container: HTMLElement, src: string, count = 4) {
+export function spawnDancers(container: HTMLElement, srcs: string[], count = 4) {
   container.innerHTML = '';
   const narrow = window.innerWidth < 700;
   const total = narrow ? Math.min(count, 2) : count;
@@ -88,7 +92,7 @@ export function spawnDancers(container: HTMLElement, src: string, count = 4) {
     const card = document.createElement('div');
     card.className = 'dancer';
     const img = document.createElement('img');
-    img.src = src;
+    img.src = srcs[i % srcs.length]; // alterna GIFs para que los lados no se repitan
     img.alt = '';
     card.appendChild(img);
     slotEl.appendChild(card);

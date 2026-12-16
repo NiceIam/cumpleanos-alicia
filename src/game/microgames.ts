@@ -34,6 +34,14 @@ export interface MicroGame {
   move?(p: THREE.Vector3): void;
   /** soltar el dedo (juegos de mantener presionado) */
   up?(p: THREE.Vector3): void;
+  /** Cómo se juega en computador. Se muestra en la tarjeta de instrucción solo en PC. */
+  keysHint?: string;
+  /**
+   * Tecla presionada (KeyboardEvent.code). Devuelve true si el juego la manejó.
+   * Si no, Game aplica los controles comunes: flechas mueven el "puntero" (como arrastrar)
+   * y espacio/enter equivalen a tocar y soltar en ese punto.
+   */
+  key?(code: string): boolean;
 }
 
 export interface LevelDef {
@@ -59,6 +67,7 @@ export function catchCake(): MicroGame {
   return {
     title: '¡ATRAPA!',
     hint: `arrastra a tu muñequito y atrapa ${need} porciones de pastel`,
+    keysHint: '← → o el mouse para moverte',
     duration: 10,
     onTimeUp: 'lose',
     start(c) {
@@ -128,6 +137,7 @@ export function popBalloons(): MicroGame {
   return {
     title: '¡REVIENTA!',
     hint: `toca ${need} globos antes de que se escapen`,
+    keysHint: 'haz clic en los globos',
     duration: 9,
     onTimeUp: 'lose',
     start(c) {
@@ -216,6 +226,7 @@ export function stackCake(): MicroGame {
   return {
     title: '¡APILA!',
     hint: `toca en el momento justo para apilar ${need} capas del pastel`,
+    keysHint: 'espacio o clic en el momento justo',
     duration: 16,
     onTimeUp: 'lose',
     start(c) {

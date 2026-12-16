@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import type { MicroGame, MicroCtx, Outcome } from './microgames';
-import { PALETTE, toon, withOutline, heartGeometry } from '../scenes/toon';
-import { COLORS, pick, rand, squash, hop, shake, gift, button3D, candle, roundCake, sphere, box, star3D, text3D } from './kit';
+import { PALETTE, toon, withOutline } from '../scenes/toon';
+import { COLORS, pick, rand, squash, hop, shake, gift, button3D, candle, roundCake, sphere, box, star3D, text3D, choiceKey } from './kit';
 
 const clamp = THREE.MathUtils.clamp;
 
@@ -18,6 +18,7 @@ export function dodge(): MicroGame {
   return {
     title: '¡ESQUIVA!',
     hint: 'mueve a tu muñequito para que no le caiga ninguna piedrita',
+    keysHint: '← → o el mouse para moverte',
     duration: 8,
     onTimeUp: 'win',
     start(c) {
@@ -76,6 +77,7 @@ export function shellGame(): MicroGame {
   return {
     title: '¿DÓNDE QUEDÓ?',
     hint: 'tu muñequito se esconde en un regalo: síguelo con la mirada y tócalo',
+    keysHint: 'teclas 1 · 2 · 3 (o flechas) o clic en el regalo',
     duration: 14,
     onTimeUp: 'lose',
     start(c) {
@@ -83,8 +85,10 @@ export function shellGame(): MicroGame {
       const gap = Math.min(2.4, c.gs.halfW * 0.6);
       const xs = [-gap, 0, gap];
       const secret = Math.floor(Math.random() * 3);
+      // los tres regalos idénticos: si cambian de color, se sabe dónde quedó sin seguirlo
+      const color = pick([PALETTE.sky, PALETTE.lilac, PALETTE.mint]);
       xs.forEach((x, i) => {
-        const obj = gift(pick([PALETTE.sky, PALETTE.lilac, PALETTE.mint]), PALETTE.pink, 1.25);
+        const obj = gift(color, PALETTE.pink, 1.25);
         obj.position.set(x, Y + (i === secret ? 1.8 : 0), 0);
         c.gs.level.add(obj);
         boxes.push({ obj, hero: i === secret });
@@ -118,6 +122,13 @@ export function shellGame(): MicroGame {
         ready = true;
         c.setStatus('¿dónde está?');
       });
+    },
+    key(code) {
+      const i = choiceKey(code, 3);
+      if (i < 0) return false;
+      const b = [...boxes].sort((a, z) => a.obj.position.x - z.obj.position.x)[i];
+      this.down?.(new THREE.Vector3(b.obj.position.x, Y + 0.5, 0));
+      return true;
     },
     down(p) {
       if (!ready || result) return;
@@ -156,6 +167,7 @@ export function runner(): MicroGame {
   return {
     title: '¡SALTA!',
     hint: 'toca la pantalla para saltar los regalos',
+    keysHint: 'espacio o ↑ para saltar',
     duration: 8,
     onTimeUp: 'win',
     start(c) {
@@ -169,6 +181,11 @@ export function runner(): MicroGame {
       c.hero.rotation.y = 0.6;
       c.gs.level.add(c.hero);
       c.setStatus('¡corre!');
+    },
+    key(code) {
+      if (code !== 'ArrowUp' && code !== 'KeyW') return false;
+      this.down?.(new THREE.Vector3());
+      return true;
     },
     down() {
       if (ctx.hero.position.y <= groundY + 0.01 && !hit) {
@@ -232,6 +249,7 @@ export function pinata(): MicroGame {
   return {
     title: '¡RÓMPELA!',
     hint: `toca la piñata ${need} veces hasta romperla`,
+    keysHint: 'espacio o clic en la piñata',
     duration: 8,
     onTimeUp: 'lose',
     start(c) {
@@ -248,6 +266,11 @@ export function pinata(): MicroGame {
       c.hero.scale.setScalar(1.1);
       c.gs.level.add(c.hero);
       c.setStatus(`0/${need}`);
+    },
+    key(code) {
+      if (code !== 'Space' && code !== 'Enter') return false;
+      if (!broken) this.down?.(star.getWorldPosition(new THREE.Vector3()).setZ(0));
+      return true;
     },
     down(p) {
       if (broken) return;
@@ -287,85 +310,148 @@ export function pinata(): MicroGame {
   };
 }
 
-// ───────────────────────── 8 · ¡AL RITMO! ─────────────────────────
+// ───────────────────────── 8 · ¡TECLAS! ─────────────────────────
 
+/**
+ * Cuatro carriles, teclas oscuras que bajan: hay que tocarlas antes de que se escapen.
+ * Cada acierto toca la siguiente nota de "Feliz cumpleaños", así que completar el reto
+ * es tocar la canción entera.
+ */
 export function rhythm(): MicroGame {
   let ctx: MicroCtx;
-  const need = 6;
+  const LANES = 4;
+  const maxMisses = 2;
+  let need = 25; // se ajusta al largo de la melodía en start()
+  let spawned = 0;
   let hits = 0;
   let misses = 0;
-  let spawn = 0.4;
-  let ringX = 0;
-  let ring: THREE.Mesh;
-  const notes: THREE.Mesh[] = [];
-  const speed = 4.2;
-  const heart = new THREE.ExtrudeGeometry(heartGeometry(0.32).parameters.shapes as THREE.Shape, {
-    depth: 0.12,
-    bevelEnabled: true,
-    bevelSize: 0.04,
-    bevelThickness: 0.04,
-    bevelSegments: 2,
-  });
-  heart.center();
+  let travelled = 0; // distancia recorrida desde la última tecla creada
+  let lastLane = -1;
+  let W = 0; // ancho total de los carriles
+  let lw = 0; // ancho de un carril
+  let th = 0; // alto de una tecla
+  let speed = 0;
+  let bg: THREE.Mesh;
+  const tiles: { obj: THREE.Mesh; lane: number; done: boolean }[] = [];
+  const laneX = (lane: number) => -W / 2 + lw * (lane + 0.5);
+  const status = () => ctx.setStatus(`♪ ${hits}/${need} · fallos ${misses}/${maxMisses}`);
+
+  function spawn(y: number) {
+    // nunca dos seguidas en el mismo carril: obliga a mover la mano
+    let lane = Math.floor(Math.random() * LANES);
+    if (lane === lastLane) lane = (lane + 1 + Math.floor(Math.random() * (LANES - 1))) % LANES;
+    lastLane = lane;
+    const obj = box(PALETTE.ink, lw * 0.9, th * 0.94, 0.35, 0.08);
+    obj.position.set(laneX(lane), y, 0);
+    ctx.gs.level.add(obj);
+    tiles.push({ obj, lane, done: false });
+    spawned++;
+  }
+
+  /** Tocar un carril. Con `y` (dedo o mouse) vale la tecla bajo ese punto; sin `y` (teclado), la más baja visible. */
+  function press(lane: number, y?: number) {
+    const t = tiles
+      .filter((x) => !x.done && x.lane === lane)
+      .filter((x) => (y === undefined ? x.obj.position.y - th / 2 < ctx.gs.halfH : Math.abs(y - x.obj.position.y) < th * 0.5 + 0.35))
+      .sort((a, z) => a.obj.position.y - z.obj.position.y)[0];
+    if (t) {
+      t.done = true;
+      ctx.sound.melodyNote(hits);
+      hits++;
+      const m = t.obj.material as THREE.MeshToonMaterial;
+      m.color.set(pick([PALETTE.mint, PALETTE.sky, PALETTE.butter, PALETTE.pink]));
+      gsap.to(t.obj.scale, { x: 0.82, y: 0.82, duration: 0.08, yoyo: true, repeat: 1 });
+      if (hits % 5 === 0) ctx.gs.confetti.burst(t.obj.position.clone(), 18, 0.35);
+      // squash con escala fija: con toques rápidos no se acumula (un hop sí lo haría flotar)
+      if (ctx.hero.parent) squash(ctx.hero, 1.1);
+    } else {
+      misses++;
+      ctx.sound.pop();
+      flashMiss(laneX(lane), y ?? -ctx.gs.halfH + th * 0.6);
+    }
+    status();
+  }
+
+  function flashMiss(x: number, y: number) {
+    const f = box(PALETTE.rose, lw * 0.9, th * 0.94, 0.2, 0.08);
+    f.position.set(x, y, -0.05);
+    ctx.gs.level.add(f);
+    gsap.to(f.scale, { x: 0.6, y: 0.6, duration: 0.35, ease: 'power2.in', onComplete: () => void ctx.gs.level.remove(f) });
+  }
+
   return {
-    title: '¡AL RITMO!',
-    hint: `toca cuando el corazón pase por el aro (${need} aciertos, máximo 2 fallos)`,
-    duration: 13,
+    title: '¡TECLAS!',
+    hint: 'toca las teclas oscuras antes de que se escapen: cada una es una nota de la canción',
+    keysHint: 'D F J K o las flechas: una tecla por carril',
+    duration: 24,
     onTimeUp: 'lose',
     start(c) {
       ctx = c;
-      ringX = -c.gs.halfW + 2.2;
-      ring = withOutline(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.09, 12, 40), toon(PALETTE.butter)), 0.015);
-      ring.position.set(ringX, 0.4, 0);
-      c.gs.level.add(ring);
-      const track = box('#ffffff', c.gs.halfW * 2 + 2, 0.12, 0.3, 0.05);
-      track.position.set(0, 0.4, -0.3);
-      c.gs.level.add(track);
-      c.hero.position.set(ringX, -c.gs.halfH + 0.3, 0);
-      c.hero.scale.setScalar(1.2);
-      c.gs.level.add(c.hero);
-      c.setStatus(`0/${need}`);
-    },
-    down() {
-      const n = notes.find((m) => Math.abs(m.position.x - ringX) < 0.5);
-      if (n) {
-        ctx.gs.level.remove(n);
-        notes.splice(notes.indexOf(n), 1);
-        hits++;
-        ctx.sound.chime();
-        squash(ring, 1);
-        hop(ctx.hero, 0.35);
-        ctx.gs.confetti.burst(new THREE.Vector3(ringX, 0.4, 0), 25, 0.4);
-      } else {
-        misses++;
-        shake(ring);
-        ctx.sound.pop();
+      const { halfW, halfH } = c.gs;
+      need = c.sound.melodyLength;
+      W = Math.min(halfW * 2 * 0.86, 7.2);
+      lw = W / LANES;
+      th = (halfH * 2) / 4.4;
+      speed = th * 1.6;
+
+      // fondo: un teclado crema con líneas entre carriles
+      bg = box(PALETTE.vanilla, W + 0.2, halfH * 2 + 2, 0.1, 0.05);
+      bg.position.set(0, 0, -0.4);
+      c.gs.level.add(bg);
+      for (let k = 1; k < LANES; k++) {
+        const line = box(PALETTE.pink, 0.04, halfH * 2 + 2, 0.05, 0.01);
+        line.position.set(-W / 2 + lw * k, 0, -0.3);
+        c.gs.level.add(line);
       }
-      ctx.setStatus(`${hits}/${need} · fallos ${misses}/2`);
+
+      // el muñequito mira desde un costado si hay espacio
+      if (halfW - W / 2 > 1.1) {
+        c.hero.position.set(W / 2 + (halfW - W / 2) / 2, -halfH + 0.4, 0);
+        c.hero.scale.setScalar(1.1);
+        c.gs.level.add(c.hero);
+      }
+
+      // arranca con dos teclas ya en camino
+      spawn(halfH + th * 0.5);
+      spawn(halfH + th * 1.55);
+      travelled = 0;
+      status();
     },
-    update(dt, t) {
+    key(code) {
+      const lane = ({ KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3 } as Record<string, number>)[code] ?? choiceKey(code, LANES);
+      if (lane < 0) return false;
+      press(lane);
+      return true;
+    },
+    down(p) {
+      if (Math.abs(p.x) > W / 2) return; // fuera del teclado no cuenta
+      press(Math.min(LANES - 1, Math.floor((p.x + W / 2) / lw)), p.y);
+    },
+    update(dt) {
       const { gs } = ctx;
-      if (misses > 2) return 'lose';
-      spawn -= dt;
-      if (spawn <= 0) {
-        spawn = pick([0.55, 0.55, 1.1, 0.8]);
-        const m = withOutline(new THREE.Mesh(heart, toon(pick([PALETTE.rose, PALETTE.pink, PALETTE.lilac]))), 0.015);
-        m.position.set(gs.halfW + 0.8, 0.4, 0);
-        gs.level.add(m);
-        notes.push(m);
+      if (misses > maxMisses) return 'lose';
+      // acelera poco a poco: lento al principio, ágil al final
+      const v = speed * (1 + (hits / need) * 0.7);
+      const dy = v * dt;
+      travelled += dy;
+      if (spawned < need && travelled >= th * 1.05) {
+        travelled -= th * 1.05;
+        spawn(gs.halfH + th * 0.5 + travelled);
       }
-      for (let i = notes.length - 1; i >= 0; i--) {
-        const m = notes[i];
-        m.position.x -= speed * dt;
-        m.rotation.y = Math.sin(t * 4 + i) * 0.4;
-        if (m.position.x < ringX - 0.7) {
-          gs.level.remove(m);
-          notes.splice(i, 1);
-          misses++;
-          ctx.setStatus(`${hits}/${need} · fallos ${misses}/2`);
+      for (let i = tiles.length - 1; i >= 0; i--) {
+        const t = tiles[i];
+        t.obj.position.y -= dy;
+        if (t.obj.position.y < -gs.halfH - th * 0.6) {
+          if (!t.done) {
+            misses++;
+            ctx.sound.pop();
+            gsap.fromTo(bg.position, { x: -0.12 }, { x: 0, duration: 0.3, ease: 'elastic.out(1, 0.3)' });
+            status();
+          }
+          gs.level.remove(t.obj);
+          tiles.splice(i, 1);
         }
       }
-      ring.rotation.y = Math.sin(t * 6) * 0.15;
       return hits >= need ? 'win' : null;
     },
   };
@@ -387,6 +473,7 @@ export function claw(): MicroGame {
   return {
     title: '¡PESCA!',
     hint: 'toca para bajar la garra justo encima del regalo',
+    keysHint: 'espacio para bajar la garra',
     duration: 14,
     onTimeUp: 'lose',
     start(c) {
@@ -469,6 +556,7 @@ export function countCandles(): MicroGame {
   return {
     title: '¡CUENTA!',
     hint: '¿cuántas velas tiene el pastel? toca la respuesta',
+    keysHint: 'teclas 1 · 2 · 3 (o flechas) o clic en la respuesta',
     duration: 10,
     onTimeUp: 'lose',
     start(c) {
@@ -498,6 +586,13 @@ export function countCandles(): MicroGame {
         options.push({ obj: b, value: v });
         gsap.to(b.scale, { x: 1, y: 1, z: 1, duration: 0.6, delay: 1.4 + i * 0.1, ease: 'elastic.out(1, 0.5)', onComplete: () => void (ready = true) });
       });
+    },
+    key(code) {
+      const i = choiceKey(code, options.length);
+      if (i < 0) return false;
+      const o = [...options].sort((a, z) => a.obj.position.x - z.obj.position.x)[i];
+      this.down?.(o.obj.position.clone());
+      return true;
     },
     down(p) {
       if (!ready || result) return;
@@ -541,6 +636,7 @@ export function pairs(): MicroGame {
   return {
     title: '¡PAREJAS!',
     hint: 'voltea las cartas y encuentra las 3 parejas',
+    keysHint: 'clic en las cartas',
     duration: 22,
     onTimeUp: 'lose',
     start(c) {
@@ -622,6 +718,7 @@ export function balance(): MicroGame {
   return {
     title: '¡EQUILIBRA!',
     hint: 'mueve el dedo a los lados para inclinar la tabla: que el pastel no se caiga',
+    keysHint: '← → o el mouse para inclinar',
     duration: 9,
     onTimeUp: 'win',
     start(c) {

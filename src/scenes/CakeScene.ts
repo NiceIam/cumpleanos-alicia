@@ -701,6 +701,11 @@ export class CakeScene implements Scene3D {
     gsap.from(this.gift.rotation, { y: -4, duration: 1.6, ease: 'power3.out', delay: 0.4 });
   }
 
+  /** Abrir el regalo sin tocarlo (teclado en PC). Solo si ya está listo para abrirse. */
+  tryOpenGift() {
+    if (this.state === 'gift' && this.giftReady) this.openGift();
+  }
+
   private openGift() {
     this.state = 'opened';
     this.dom.style.cursor = '';

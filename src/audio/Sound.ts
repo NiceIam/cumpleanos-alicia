@@ -150,6 +150,18 @@ export class Sound {
     src.start(at);
   }
 
+  /** Cuántas notas tiene la melodía de cumpleaños. */
+  get melodyLength() {
+    return MELODY.length;
+  }
+
+  /** Nota i de "Feliz cumpleaños", sola: el juego de teclas la va tocando acierto por acierto. */
+  melodyNote(i: number) {
+    if (!this.ctx) return;
+    const [name] = MELODY[((i % MELODY.length) + MELODY.length) % MELODY.length];
+    this.bell(NOTE[name], this.ctx.currentTime + 0.01, 0.7, 0.2);
+  }
+
   /** Nota afinada de caja musical (escala pentatónica): para el juego de memoria. */
   tone(i: number) {
     if (!this.ctx) return;

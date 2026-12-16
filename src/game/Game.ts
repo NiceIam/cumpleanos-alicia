@@ -6,7 +6,7 @@ import { LEVELS } from './levels';
 import { config } from '../config';
 import { FIGURE_NAMES } from '../scenes/figures';
 import type { Sound } from '../audio/Sound';
-import { $, show, hide, wait } from '../ui/overlay';
+import { $, show, hide, wait, IS_PC, isAct } from '../ui/overlay';
 import { PALETTE, toon, withOutline } from '../scenes/toon';
 
 const SAVE_KEY = 'cumple-alicia-juego';
@@ -40,6 +40,11 @@ export class Game {
   private readonly onDown = (e: PointerEvent) => this.pointer(e, 'down');
   private readonly onMove = (e: PointerEvent) => this.pointer(e, 'move');
   private dragging = false;
+  /** teclas sostenidas y el "puntero" que mueven las flechas (para jugar sin mouse) */
+  private readonly held = new Set<string>();
+  private readonly cursor = new THREE.Vector3();
+  private cardSkip: (() => void) | null = null;
+  private selectStep: ((d: number) => void) | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -57,6 +62,8 @@ export class Game {
     this.canvas.addEventListener('pointerdown', this.onDown);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
     const done = new Promise<void>((r) => (this.exit = r));
     if (level !== undefined && LEVELS[level]) {
       this.progress.character ??= 0;
@@ -67,6 +74,9 @@ export class Game {
       this.canvas.removeEventListener('pointerdown', this.onDown);
       window.removeEventListener('pointermove', this.onMove);
       window.removeEventListener('pointerup', this.onUp);
+      window.removeEventListener('keydown', this.onKeyDown);
+      window.removeEventListener('keyup', this.onKeyUp);
+      this.held.clear();
       this.endMicro();
       this.gs.clearLevel();
       hide($('game'));
@@ -83,6 +93,7 @@ export class Game {
   }
 
   private screens(only: string | null) {
+    (document.activeElement as HTMLElement | null)?.blur?.();
     for (const id of ['game-select', 'game-map', 'game-card', 'game-result', 'game-hud']) {
       $(id).classList.toggle('hidden', id !== only && !(only === 'game-play' && id === 'game-hud'));
     }
@@ -171,16 +182,19 @@ export class Game {
       }
     });
 
-    this.selectTap = (x, y) => {
-      const hit = this.gs.pick(x, y, this.selectPicks.map((p) => p.obj));
-      const i = this.selectPicks.findIndex((p) => p.obj === hit);
-      if (i < 0) return;
+    const choose = (i: number) => {
       selected = i;
       this.sound.chime();
       const fig = this.selectPicks[i].obj.children[1];
       gsap.timeline().to(fig.position, { y: 0.6, duration: 0.18, ease: 'power2.out' }).to(fig.position, { y: 0, duration: 0.22, ease: 'power2.in' });
       mark();
     };
+    this.selectTap = (x, y) => {
+      const hit = this.gs.pick(x, y, this.selectPicks.map((p) => p.obj));
+      const i = this.selectPicks.findIndex((p) => p.obj === hit);
+      if (i >= 0) choose(i);
+    };
+    this.selectStep = (d) => choose((selected + d + n) % n);
 
     // onclick (asignar, no sumar): si entra al selector varias veces sin confirmar,
     // con addEventListener el botón acumulaba handlers viejos con otro personaje elegido
@@ -188,6 +202,7 @@ export class Game {
     const confirm = () => {
       ok.onclick = null;
       this.selectTap = null;
+      this.selectStep = null;
       this.progress.character = selected;
       this.save();
       this.sound.pop();
@@ -252,11 +267,25 @@ export class Game {
     const card = $('game-card');
     card.querySelector('.num')!.textContent = `reto ${i + 1} de ${LEVELS.length}`;
     card.querySelector('.what')!.textContent = micro.title;
-    card.querySelector('.how')!.textContent = micro.hint;
+    const how = card.querySelector('.how')!;
+    how.textContent = micro.hint;
+    if (IS_PC && micro.keysHint) {
+      const k = document.createElement('span');
+      k.className = 'keys';
+      k.textContent = `⌨  ${micro.keysHint}`;
+      how.append(k);
+    }
     gsap.fromTo(card, { scale: 0.6, rotate: -6, autoAlpha: 0 }, { scale: 1, rotate: 0, autoAlpha: 1, duration: 0.5, ease: 'back.out(2)' });
     this.sound.chime();
-    await Promise.race([wait(2200), new Promise<void>((r) => (card.onpointerdown = () => r()))]);
+    await Promise.race([
+      wait(IS_PC && micro.keysHint ? 3000 : 2200), // un poco más en PC: hay una línea extra que leer
+      new Promise<void>((r) => {
+        card.onpointerdown = () => r();
+        this.cardSkip = r;
+      }),
+    ]);
     card.onpointerdown = null;
+    this.cardSkip = null;
     if (session !== this.session) return; // ella volvió al mapa mientras leía la instrucción
 
     // a jugar
@@ -273,12 +302,16 @@ export class Game {
         return g;
       });
     micro.start({ gs: this.gs, hero, friends, sound: this.sound, setStatus: (s) => ($('game-status').textContent = s) });
+    this.held.clear();
+    if (hero.parent) hero.getWorldPosition(this.cursor).setZ(0).add(new THREE.Vector3(0, 0.45, 0));
+    else this.cursor.set(0, 0, 0);
 
     const bar = $('game-timer').firstElementChild as HTMLElement;
     let left = micro.duration;
     const outcome = await new Promise<Outcome>((resolve) => {
       this.gs.onUpdate((dt, t) => {
         if (this.micro !== micro) return;
+        this.arrowMove(dt, micro);
         left -= dt;
         bar.style.transform = `scaleX(${Math.max(0, left / micro.duration)})`;
         bar.classList.toggle('hurry', left < micro.duration * 0.3);
@@ -355,8 +388,68 @@ export class Game {
     const m = this.micro;
     if (!m) return;
     const p = this.gs.toWorld(e.clientX, e.clientY);
+    this.cursor.copy(p); // el teclado sigue desde donde quedó el mouse
     if (kind === 'down') m.down?.(p);
     // arrastrar con el dedo, o mover el mouse sin hacer clic (más cómodo en computador)
     else if (this.dragging || e.pointerType === 'mouse') m.move?.(p);
+  }
+
+  // ───────────────────────── teclado (PC) ─────────────────────────
+
+  private readonly onKeyDown = (e: KeyboardEvent) => {
+    const code = e.code;
+    const act = isAct(code);
+    // navegando con Tab: Enter/Espacio ya activan el botón enfocado, no duplicar
+    if (act && document.activeElement instanceof HTMLButtonElement) return;
+    if (code === 'Escape') {
+      e.preventDefault();
+      this.back();
+      return;
+    }
+    const visible = (id: string) => !$(id).classList.contains('hidden');
+
+    if (this.micro) {
+      if (act || code.startsWith('Arrow')) e.preventDefault(); // que la página no haga scroll
+      if (e.repeat) return; // mantener la tecla no cuenta como muchos toques
+      this.held.add(code);
+      if (this.micro.key?.(code)) return;
+      if (act) this.micro.down?.(this.cursor.clone());
+      return;
+    }
+    if (visible('game-card')) {
+      if (act) this.cardSkip?.();
+    } else if (visible('game-select')) {
+      if (code === 'ArrowLeft' || code === 'ArrowUp') this.selectStep?.(-1);
+      else if (code === 'ArrowRight' || code === 'ArrowDown') this.selectStep?.(1);
+      else if (act) $('select-ok').click();
+    } else if (visible('game-map')) {
+      // Enter: el siguiente reto pendiente (o el último, si ya los ganó todos)
+      if (!act) return;
+      const i = Math.min(this.progress.unlocked, LEVELS.length) - 1;
+      if (LEVELS[i]?.make) this.playLevel(i);
+    } else if (visible('game-result')) {
+      const next = $('res-next');
+      if (act) (next.classList.contains('hidden') ? $('res-retry') : next).click();
+      else if (code === 'KeyR') $('res-retry').click();
+      else if (code === 'KeyM') $('res-map').click();
+    }
+    if (act) e.preventDefault();
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent) => {
+    // solo "suelta" si esa tecla se presionó durante el reto (no la que saltó la tarjeta)
+    const wasHeld = this.held.delete(e.code);
+    if (wasHeld && this.micro && isAct(e.code)) this.micro.up?.(this.cursor.clone());
+  };
+
+  /** Flechas sostenidas: mueven el puntero como si arrastrara el dedo. */
+  private arrowMove(dt: number, m: MicroGame) {
+    const dx = (this.held.has('ArrowRight') ? 1 : 0) - (this.held.has('ArrowLeft') ? 1 : 0);
+    const dy = (this.held.has('ArrowUp') ? 1 : 0) - (this.held.has('ArrowDown') ? 1 : 0);
+    if (!dx && !dy) return;
+    const v = 7.5 * dt;
+    this.cursor.x = THREE.MathUtils.clamp(this.cursor.x + dx * v, -this.gs.halfW, this.gs.halfW);
+    this.cursor.y = THREE.MathUtils.clamp(this.cursor.y + dy * v, -this.gs.halfH, this.gs.halfH);
+    m.move?.(this.cursor.clone());
   }
 }
