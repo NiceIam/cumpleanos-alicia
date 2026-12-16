@@ -354,7 +354,7 @@ export class Game {
     box.classList.toggle('final', isFinal);
     box.querySelector('h2')!.textContent = isFinal ? config.gameFinal.title : win ? '¡Lo lograste!' : '¡Casi!';
     box.querySelector('p')!.textContent = isFinal
-      ? `${config.gameFinal.message}\n\n— ${config.from} ♥`
+      ? `${config.gameFinal.message}\n\n— ${config.from}`
       : win
         ? `reto ${i + 1} superado ✦`
         : 'inténtalo otra vez, tú puedes';

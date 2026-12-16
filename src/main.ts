@@ -486,7 +486,7 @@ function fillLetter() {
     p.textContent = para;
     body.appendChild(p);
   }
-  $('letter-sign').textContent = `— ${config.from} ♥`;
+  $('letter-sign').textContent = `— ${config.from}`;
 }
 
 async function typeLetter(paper: HTMLElement) {
@@ -519,7 +519,7 @@ async function typeLetter(paper: HTMLElement) {
     await typeInto(p, para, 16, soft, skip);
     if (!skipped) await wait(350);
   }
-  await typeInto($('letter-sign'), `— ${config.from} ♥`, 45, soft, skip);
+  await typeInto($('letter-sign'), `— ${config.from}`, 45, soft, skip);
   hint.remove();
   sound.chime();
   follow();
